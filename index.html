@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#15122e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="Block Fit - drag blocks onto the grid, fill rows and columns to clear them, and chain combos for a high score.">
+<title>Block Fit</title>
+<style>
+  html,body{margin:0;height:100%;background:#15122e;color:#fff;overflow:hidden;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+  #c{display:block;position:fixed;inset:0;width:100vw;height:100vh;height:100dvh}
+  #safe{position:fixed;top:0;left:0;width:1px;height:env(safe-area-inset-top);visibility:hidden}
+  #btns{position:fixed;right:10px;top:calc(env(safe-area-inset-top) + 8px);display:flex;gap:8px;z-index:5}
+  #btns button{width:44px;height:44px;border-radius:14px;border:0;background:rgba(255,255,255,.1);
+    color:#fff;font-size:20px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  #btns button:active{background:rgba(255,255,255,.22)}
+  .ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+    background:rgba(10,8,30,.78);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:10;padding:20px}
+  .ov.show{display:flex}
+  .card{background:#24204a;border-radius:22px;padding:24px 22px;max-width:380px;width:100%;
+    box-shadow:0 20px 60px rgba(0,0,0,.5);text-align:center;max-height:calc(100% - 10px);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;box-sizing:border-box}
+  .card h2{margin:0 0 8px;font-size:26px}
+  .card p{margin:6px 0;color:#c9c4f0;line-height:1.4}
+  .big{font-size:56px;font-weight:800;margin:6px 0;background:linear-gradient(#ffe45c,#ff9a3c);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .newbest{color:#4fe08a;font-weight:700;display:none}
+  .card button.main{margin-top:16px;width:100%;padding:15px;border:0;border-radius:14px;font-size:18px;font-weight:700;
+    color:#fff;background:linear-gradient(#5a8cff,#3358d6);cursor:pointer}
+  .help{text-align:left}
+  .help h2{text-align:center}
+  .help table{width:100%;border-collapse:collapse;font-size:14px;color:#ddd8ff}
+  .help td{padding:5px 4px;vertical-align:top}
+  .help td:first-child{white-space:nowrap;font-weight:700;color:#fff;padding-right:12px}
+  .help h3{margin:14px 0 4px;font-size:14px;color:#ffb547;text-transform:uppercase;letter-spacing:.06em}
+  #toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 18px);transform:translateX(-50%);
+    background:rgba(255,255,255,.14);padding:10px 16px;border-radius:12px;font-size:15px;opacity:0;
+    transition:opacity .2s;pointer-events:none;z-index:20;white-space:nowrap}
+  #toast.show{opacity:1}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="safe"></div>
+<div id="btns">
+  <button id="bHelp" title="Help (?)" aria-label="Help">?</button>
+  <button id="bSound" title="Sound on/off (M)" aria-label="Sound">🔊</button>
+  <button id="bNew" title="New game (R)" aria-label="New game">↻</button>
+</div>
+
+<div class="ov" id="over">
+  <div class="card">
+    <h2>No room left!</h2>
+    <p>Your score</p>
+    <div class="big" id="oScore">0</div>
+    <p class="newbest" id="oNew">★ New best score! ★</p>
+    <p id="oBest">Best: 0</p>
+    <button class="main" id="bAgain">Play again</button>
+  </div>
+</div>
+
+<div class="ov" id="helpOv">
+  <div class="card help">
+    <h2>How to play</h2>
+    <p>Drag the blocks from the tray onto the grid. Fill a whole <b>row</b> or <b>column</b> to clear it.
+       Clear lines on moves close together to build a <b>combo</b>. The game ends when none of your blocks fit.</p>
+    <h3>Touch / mouse</h3>
+    <table>
+      <tr><td>Drag a block</td><td>Pick it up and drop it on the grid (on a phone it floats above your finger so you can see it)</td></tr>
+      <tr><td>?</td><td>This help</td></tr>
+      <tr><td>🔊</td><td>Sound on / off</td></tr>
+      <tr><td>↻</td><td>New game (tap twice)</td></tr>
+    </table>
+    <h3>Keyboard</h3>
+    <table>
+      <tr><td>1 / 2 / 3</td><td>Pick a block from the tray</td></tr>
+      <tr><td>Arrow keys</td><td>Move it around the grid</td></tr>
+      <tr><td>Enter / Space</td><td>Place it</td></tr>
+      <tr><td>Esc</td><td>Put it back / close this help</td></tr>
+      <tr><td>R</td><td>New game (press twice)</td></tr>
+      <tr><td>M</td><td>Sound on / off</td></tr>
+      <tr><td>? or H</td><td>Show / hide help</td></tr>
+    </table>
+    <h3>Scoring</h3>
+    <p style="font-size:14px">1 point per block placed. Lines score 10 × lines² (more lines at once = much more).
+       Combos multiply that. Clearing the whole board gives +300. Your best score and your game in progress are saved on this device.</p>
+    <button class="main" id="bHelpClose">Got it</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+const N = 8;
+const COLORS = [
+  ['#ff6b7f', '#d23652'], ['#ffb547', '#de7d16'], ['#ffe45c', '#d6ae1f'], ['#55e68f', '#22a65a'],
+  ['#45d6ee', '#1a95b5'], ['#6b96ff', '#3356d8'], ['#bd7aff', '#7f3ed9'], ['#ff85dc', '#d24aa8']
+];
+// [pattern rows, weight]
+const DEFS = [
+  [['#'], 2],
+  [['##'], 3], [['#', '#'], 3],
+  [['###'], 3], [['#', '#', '#'], 3],
+  [['####'], 2], [['#', '#', '#', '#'], 2],
+  [['#####'], 1], [['#', '#', '#', '#', '#'], 1],
+  [['##', '##'], 4],
+  [['###', '###', '###'], 1],
+  [['##', '##', '##'], 1], [['###', '###'], 1],
+  [['#.', '##'], 2], [['.#', '##'], 2], [['##', '#.'], 2], [['##', '.#'], 2],
+  [['#..', '#..', '###'], 1], [['..#', '..#', '###'], 1], [['###', '#..', '#..'], 1], [['###', '..#', '..#'], 1],
+  [['###', '.#.'], 2], [['.#.', '###'], 2], [['#.', '##', '#.'], 2], [['.#', '##', '.#'], 2],
+  [['##.', '.##'], 2], [['.##', '##.'], 2], [['#.', '##', '.#'], 2], [['.#', '##', '#.'], 2],
+  [['#.', '#.', '##'], 2], [['.#', '.#', '##'], 2], [['##', '#.', '#.'], 2], [['##', '.#', '.#'], 2],
+  [['###', '#..'], 2], [['###', '..#'], 2], [['#..', '###'], 2], [['..#', '###'], 2]
+];
+const SHAPES = DEFS.map(([rows, w], id) => {
+  const cells = [];
+  rows.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === '#') cells.push([r, c]); }));
+  return { id, cells, h: rows.length, w: rows[0].length, weight: w };
+});
+const TOTAL_W = SHAPES.reduce((a, s) => a + s.weight, 0);
+const store = (() => { try { const t = window.localStorage; t.setItem('blockfit.t', '1'); t.removeItem('blockfit.t'); return t; } catch (e) { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v); }, removeItem: k => { delete m[k]; } }; } })();
+const SAVE_KEY = 'blockfit.v1', BEST_KEY = 'blockfit.best', MUTE_KEY = 'blockfit.muted';
+
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+
+let W, H, DPR, cell, bx, by, bs, trayY, trayH, tc, safeTop, hudTop;
+let grid, tray, score, best, combo, sinceClear, over;
+let drag = null;              // {i, x, y, touch, t0}
+let kSel = null, kr = 0, kc = 0; // keyboard selection
+let fx = [], texts = [], pops = {}, shownScore = 0, restartArmed = 0;
+let helpOpen = false;
+
+/* ---------- layout ---------- */
+function layout() {
+  DPR = Math.min(window.devicePixelRatio || 1, 3);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  safeTop = $('safe').offsetHeight || 0;
+  hudTop = safeTop + 60;                    // below button row
+  const hudH = hudTop + 64;                 // score area
+  const avail = H - hudH - 14;
+  bs = Math.floor(Math.min(W - 36, avail / 1.48, 620));
+  cell = bs / N;
+  bx = Math.round((W - bs) / 2);
+  by = Math.round(hudH + Math.max(0, avail - bs * 1.48) * 0.3);
+  trayY = by + bs + bs * 0.04;
+  trayH = bs * 0.44;
+  tc = Math.min(cell * 0.5, (bs / 3 - 14) / 5, (trayH - 12) / 5);
+}
+
+/* ---------- game logic ---------- */
+function emptyGrid() { return Array.from({ length: N }, () => Array(N).fill(0)); }
+function fits(s, r, c) {
+  if (r < 0 || c < 0 || r + s.h > N || c + s.w > N) return false;
+  for (const [dr, dc] of s.cells) if (grid[r + dr][c + dc]) return false;
+  return true;
+}
+function fitsAnywhere(s) {
+  for (let r = 0; r <= N - s.h; r++) for (let c = 0; c <= N - s.w; c++) if (fits(s, r, c)) return true;
+  return false;
+}
+function randShape() {
+  let x = Math.random() * TOTAL_W;
+  for (const s of SHAPES) { x -= s.weight; if (x < 0) return s; }
+  return SHAPES[0];
+}
+function refill() {
+  let set;
+  for (let t = 0; t < 40; t++) {
+    const cols = [0, 1, 2, 3, 4, 5, 6, 7].sort(() => Math.random() - 0.5);
+    set = [0, 1, 2].map(i => ({ s: randShape(), c: cols[i] }));
+    if (set.some(p => fitsAnywhere(p.s))) break;
+  }
+  tray = set;
+}
+function newGame() {
+  grid = emptyGrid(); score = 0; shownScore = 0; combo = 0; sinceClear = 0; over = false;
+  fx = []; texts = []; pops = {}; drag = null; kSel = null;
+  refill(); save(); $('over').classList.remove('show');
+}
+function save() {
+  try {
+    store.setItem(SAVE_KEY, JSON.stringify({
+      grid, score, combo, sinceClear, over,
+      tray: tray.map(p => p ? { id: p.s.id, c: p.c } : null)
+    }));
+    store.setItem(BEST_KEY, best);
+  } catch (e) {}
+}
+function load() {
+  best = +(store.getItem(BEST_KEY) || 0) || 0;
+  try {
+    const d = JSON.parse(store.getItem(SAVE_KEY));
+    if (d && !d.over && Array.isArray(d.grid) && d.grid.length === N) {
+      grid = d.grid; score = d.score | 0; shownScore = score; combo = d.combo | 0; sinceClear = d.sinceClear | 0; over = false;
+      tray = d.tray.map(p => p && SHAPES[p.id] ? { s: SHAPES[p.id], c: p.c } : null);
+      if (tray.every(p => !p)) refill();
+      return;
+    }
+  } catch (e) {}
+  newGame();
+}
+
+function place(i, r, c) {
+  const p = tray[i];
+  if (!p || !fits(p.s, r, c)) { sfx.bad(); return false; }
+  const now = performance.now();
+  for (const [dr, dc] of p.s.cells) { grid[r + dr][c + dc] = p.c + 1; pops[(r + dr) * N + c + dc] = now; }
+  score += p.s.cells.length;
+  tray[i] = null;
+
+  const rows = [], cols = [];
+  for (let y = 0; y < N; y++) if (grid[y].every(v => v)) rows.push(y);
+  for (let x = 0; x < N; x++) if (grid.every(row => row[x])) cols.push(x);
+  const L = rows.length + cols.length;
+  const cx = bx + (c + p.s.w / 2) * cell, cy = by + (r + p.s.h / 2) * cell;
+  if (L) {
+    combo++; sinceClear = 0;
+    const kill = new Set();
+    rows.forEach(y => { for (let x = 0; x < N; x++) kill.add(y * N + x); });
+    cols.forEach(x => { for (let y = 0; y < N; y++) kill.add(y * N + x); });
+    kill.forEach(k => {
+      const y = (k / N) | 0, x = k % N;
+      const dist = Math.min(...rows.map(rr => Math.abs(rr - y) ? 99 : Math.abs(x - c)), ...cols.map(cc => Math.abs(cc - x) ? 99 : Math.abs(y - r)), 8);
+      fx.push({ x, y, col: grid[y][x] - 1, t0: now + dist * 25 });
+      grid[y][x] = 0;
+    });
+    let pts = Math.round(10 * L * L * (1 + (combo - 1) * 0.5));
+    score += pts;
+    if (grid.every(row => row.every(v => !v))) {
+      score += 300;
+      texts.push({ txt: 'Board clear! +300', x: bx + bs / 2, y: by + bs / 2 + 40, t0: now + 200, size: 30, color: '#55e68f' });
+    }
+    texts.push({ txt: '+' + pts, x: cx, y: cy, t0: now, size: 34, color: '#ffe45c' });
+    const words = ['', '', 'Double!', 'Triple!', 'Amazing!', 'Incredible!'];
+    if (L >= 2) texts.push({ txt: words[Math.min(L, 5)], x: bx + bs / 2, y: by + bs / 2 - 30, t0: now + 80, size: 38, color: '#fff' });
+    if (combo > 1) texts.push({ txt: 'Combo x' + combo, x: bx + bs / 2, y: by + bs / 2 + 4, t0: now + 160, size: 28, color: '#ff85dc' });
+    sfx.clear(L, combo);
+    if (navigator.vibrate) try { navigator.vibrate(L > 1 ? [15, 30, 25] : 18); } catch (e) {}
+  } else {
+    sinceClear++;
+    if (sinceClear >= 3) combo = 0;
+    sfx.place();
+  }
+  if (tray.every(t => !t)) refill();
+  if (score > best) best = score;
+  if (!tray.some(t => t && fitsAnywhere(t.s))) {
+    over = true;
+    setTimeout(showOver, 900);
+    setTimeout(() => sfx.over(), 300);
+  }
+  save();
+  return true;
+}
+
+let startBest = 0;
+function showOver() {
+  $('oScore').textContent = score;
+  $('oBest').textContent = 'Best: ' + best;
+  $('oNew').style.display = score > 0 && score >= best && score > startBest ? 'block' : 'none';
+  $('over').classList.add('show');
+}
+
+/* ---------- sound ---------- */
+let AC = null, muted = store.getItem(MUTE_KEY) === '1';
+function ensureAudio() {
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+function tone(f, d, type = 'sine', v = 0.15, delay = 0, slide = 0) {
+  if (muted || !AC) return;
+  const t = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, t + d);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(v, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d + 0.03);
+}
+const sfx = {
+  pick() { tone(660, 0.06, 'sine', 0.07); },
+  place() { tone(200, 0.09, 'triangle', 0.22, 0, 0.55); },
+  bad() { tone(130, 0.12, 'square', 0.05); },
+  clear(L, cb) {
+    const base = 523.25 * Math.pow(2, Math.min(cb - 1, 7) * 2 / 12);
+    const steps = [0, 4, 7, 12, 16, 19];
+    for (let i = 0; i < Math.min(L + 2, 6); i++) tone(base * Math.pow(2, steps[i] / 12), 0.22, 'sine', 0.13, i * 0.055);
+  },
+  over() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.28, 'triangle', 0.15, i * 0.16)); }
+};
+function setMuted(m) {
+  muted = m; store.setItem(MUTE_KEY, m ? '1' : '0');
+  $('bSound').textContent = m ? '🔇' : '🔊';
+}
+
+/* ---------- drawing ---------- */
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function block(x, y, s, ci, a = 1, scale = 1) {
+  if (scale !== 1) { const d = s * (1 - scale) / 2; x += d; y += d; s *= scale; }
+  const g = s * 0.05, r = s * 0.2, [c1, c2] = COLORS[ci];
+  ctx.globalAlpha = a;
+  const gr = ctx.createLinearGradient(0, y, 0, y + s);
+  gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+  rr(x + g, y + g, s - 2 * g, s - 2 * g, r); ctx.fillStyle = gr; ctx.fill();
+  rr(x + g + s * 0.12, y + g + s * 0.08, s - 2 * g - s * 0.24, (s - 2 * g) * 0.28, r * 0.6);
+  ctx.fillStyle = 'rgba(255,255,255,0.3)'; ctx.fill();
+  ctx.globalAlpha = 1;
+}
+function drawPiece(s, ci, x, y, size, a = 1) {
+  for (const [dr, dc] of s.cells) block(x + dc * size, y + dr * size, size, ci, a);
+}
+function ghostTarget() {
+  if (drag) {
+    const p = tray[drag.i]; if (!p) return null;
+    const { px, py } = dragPos();
+    return { p, r: Math.round((py - by) / cell), c: Math.round((px - bx) / cell) };
+  }
+  if (kSel !== null && tray[kSel]) return { p: tray[kSel], r: kr, c: kc, kb: true };
+  return null;
+}
+function dragPos() {
+  const s = tray[drag.i].s;
+  const lift = drag.touch ? cell * 1.3 + s.h * cell / 2 : 0;
+  return { px: drag.x - s.w * cell / 2, py: drag.y - s.h * cell / 2 - lift };
+}
+function easeOut(k) { return 1 - Math.pow(1 - k, 3); }
+
+function frame(now) {
+  ctx.clearRect(0, 0, W, H);
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#1d1840'); bg.addColorStop(1, '#100d24');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  // HUD
+  shownScore += (score - shownScore) * 0.2; if (Math.abs(score - shownScore) < 0.5) shownScore = score;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.font = '700 16px system-ui,sans-serif'; ctx.fillStyle = '#ffd34d';
+  ctx.fillText('👑 ' + best, 14, safeTop + 30);
+  ctx.textAlign = 'center';
+  ctx.font = '800 ' + Math.round(Math.min(48, bs * 0.11)) + 'px system-ui,sans-serif'; ctx.fillStyle = '#fff';
+  ctx.fillText(Math.round(shownScore), W / 2, hudTop + 26);
+  if (combo > 1) {
+    ctx.font = '700 14px system-ui,sans-serif'; ctx.fillStyle = '#ff85dc';
+    ctx.fillText('combo x' + combo, W / 2, hudTop + 56);
+  }
+
+  // board
+  rr(bx - 8, by - 8, bs + 16, bs + 16, 18); ctx.fillStyle = '#272253'; ctx.fill();
+  const tgt = ghostTarget();
+  let ghostOK = false, lineSet = new Set(), ghostCells = new Set();
+  if (tgt && tgt.r >= -1 && tgt.c >= -1 && fits(tgt.p.s, tgt.r, tgt.c)) {
+    ghostOK = true;
+    for (const [dr, dc] of tgt.p.s.cells) ghostCells.add((tgt.r + dr) * N + tgt.c + dc);
+    const full = k => grid[(k / N) | 0][k % N] || ghostCells.has(k);
+    for (let y = 0; y < N; y++) { let ok = true; for (let x = 0; x < N; x++) if (!full(y * N + x)) { ok = false; break; } if (ok) for (let x = 0; x < N; x++) lineSet.add(y * N + x); }
+    for (let x = 0; x < N; x++) { let ok = true; for (let y = 0; y < N; y++) if (!full(y * N + x)) { ok = false; break; } if (ok) for (let y = 0; y < N; y++) lineSet.add(y * N + x); }
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const px = bx + x * cell, py = by + y * cell, k = y * N + x, v = grid[y][x];
+    const g = cell * 0.05;
+    rr(px + g, py + g, cell - 2 * g, cell - 2 * g, cell * 0.18); ctx.fillStyle = '#332d66'; ctx.fill();
+    if (v) {
+      const ci = lineSet.has(k) ? tgt.p.c : v - 1;
+      let sc = 1; const pt = pops[k];
+      if (pt && now - pt < 180) sc = 1 + 0.12 * (1 - (now - pt) / 180);
+      block(px, py, cell, ci, 1, sc);
+    } else if (ghostCells.has(k)) {
+      block(px, py, cell, tgt.p.c, lineSet.has(k) ? 0.85 : 0.38);
+    }
+  }
+  if (tgt && tgt.kb && !ghostOK) { // keyboard: show invalid position
+    for (const [dr, dc] of tgt.p.s.cells) {
+      const y = tgt.r + dr, x = tgt.c + dc;
+      rr(bx + x * cell + 3, by + y * cell + 3, cell - 6, cell - 6, cell * 0.18);
+      ctx.strokeStyle = '#ff5a6e'; ctx.lineWidth = 3; ctx.stroke();
+    }
+  }
+  if (lineSet.size) { // glow on lines about to clear
+    ctx.save(); ctx.globalAlpha = 0.25 + 0.15 * Math.sin(now / 120);
+    lineSet.forEach(k => { const y = (k / N) | 0, x = k % N; rr(bx + x * cell + 2, by + y * cell + 2, cell - 4, cell - 4, cell * 0.18); ctx.fillStyle = '#fff'; ctx.fill(); });
+    ctx.restore();
+  }
+
+  // clearing animation
+  fx = fx.filter(f => now - f.t0 < 420);
+  for (const f of fx) {
+    const k = Math.max(0, (now - f.t0) / 420), px = bx + f.x * cell, py = by + f.y * cell;
+    if (k < 0.25) { block(px, py, cell, f.col, 1, 1 + k * 0.4); rr(px + 3, py + 3, cell - 6, cell - 6, cell * 0.2); ctx.fillStyle = 'rgba(255,255,255,' + (0.7 - k * 2) + ')'; ctx.fill(); }
+    else block(px, py, cell, f.col, 1 - easeOut((k - 0.25) / 0.75), 1.1 - 0.9 * easeOut((k - 0.25) / 0.75));
+  }
+
+  // tray
+  for (let i = 0; i < 3; i++) {
+    const p = tray[i]; const sx = bx + i * bs / 3, sw = bs / 3;
+    if (kSel === i) { rr(sx + 4, trayY + 2, sw - 8, trayH - 4, 16); ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fill(); }
+    if (!p || (drag && drag.i === i)) continue;
+    const ok = fitsAnywhere(p.s);
+    drawPiece(p.s, p.c, sx + (sw - p.s.w * tc) / 2, trayY + (trayH - p.s.h * tc) / 2, tc, ok ? 1 : 0.28);
+  }
+
+  // dragged piece
+  if (drag && tray[drag.i]) {
+    const p = tray[drag.i], k = easeOut(Math.min(1, (now - drag.t0) / 110));
+    const size = tc + (cell - tc) * k;
+    const { px, py } = dragPos();
+    const cx = px + p.s.w * cell / 2, cy = py + p.s.h * cell / 2;
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 8;
+    drawPiece(p.s, p.c, cx - p.s.w * size / 2, cy - p.s.h * size / 2, size, 0.95);
+    ctx.restore();
+  }
+
+  // floating text
+  texts = texts.filter(t => now - t.t0 < 1000);
+  for (const t of texts) {
+    const k = (now - t.t0) / 1000; if (k < 0) continue;
+    ctx.globalAlpha = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+    const sc = k < 0.12 ? 0.6 + 0.4 * (k / 0.12) * 1.1 : 1;
+    ctx.font = '800 ' + Math.round(t.size * sc) + 'px system-ui,sans-serif';
+    ctx.textAlign = 'center'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(20,15,50,0.85)';
+    const y = t.y - easeOut(k) * 50;
+    ctx.strokeText(t.txt, t.x, y); ctx.fillStyle = t.color; ctx.fillText(t.txt, t.x, y);
+    ctx.globalAlpha = 1;
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- input ---------- */
+function pt(e) { return { x: e.clientX, y: e.clientY }; }
+cv.addEventListener('pointerdown', e => {
+  ensureAudio();
+  if (over || helpOpen) return;
+  const { x, y } = pt(e);
+  if (y < trayY - 10 || y > trayY + trayH + 20) return;
+  const i = Math.floor((x - bx) / (bs / 3));
+  if (i < 0 || i > 2 || !tray[i]) return;
+  drag = { i, x, y, touch: e.pointerType !== 'mouse', t0: performance.now() };
+  kSel = null;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  sfx.pick();
+  e.preventDefault();
+});
+cv.addEventListener('pointermove', e => { if (drag) { const p = pt(e); drag.x = p.x; drag.y = p.y; } });
+cv.addEventListener('pointerup', e => {
+  if (!drag) return;
+  const t = ghostTarget(), i = drag.i; drag = null;
+  if (t && fits(t.p.s, t.r, t.c)) place(i, t.r, t.c);
+});
+cv.addEventListener('pointercancel', () => { drag = null; });
+
+function toast(msg, ms = 1600) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), ms);
+}
+function askRestart() {
+  if (over || score === 0) { startNew(); return; }
+  if (Date.now() < restartArmed) { restartArmed = 0; startNew(); return; }
+  restartArmed = Date.now() + 2500;
+  toast('Press ↻ again to start a new game', 2500);
+}
+function startNew() { startBest = best; newGame(); toast('New game'); }
+function setHelp(open) { helpOpen = open; $('helpOv').classList.toggle('show', open); }
+
+$('bHelp').onclick = () => { ensureAudio(); setHelp(!helpOpen); };
+$('bHelpClose').onclick = () => setHelp(false);
+$('helpOv').onclick = e => { if (e.target.id === 'helpOv') setHelp(false); };
+$('bSound').onclick = () => { ensureAudio(); setMuted(!muted); };
+$('bNew').onclick = () => { ensureAudio(); askRestart(); };
+$('bAgain').onclick = () => { ensureAudio(); startNew(); };
+
+addEventListener('keydown', e => {
+  ensureAudio();
+  const k = e.key;
+  if (k === '?' || k === 'h' || k === 'H') { setHelp(!helpOpen); e.preventDefault(); return; }
+  if (helpOpen) { if (k === 'Escape' || k === 'Enter') setHelp(false); return; }
+  if (k === 'm' || k === 'M') { setMuted(!muted); return; }
+  if (k === 'r' || k === 'R') { askRestart(); return; }
+  if (over) { if ((k === 'Enter' || k === ' ') && $('over').classList.contains('show')) startNew(); return; }
+  if (k >= '1' && k <= '3') {
+    const i = +k - 1;
+    if (tray[i]) {
+      kSel = i; const s = tray[i].s;
+      kr = Math.min(Math.max(kr, 0), N - s.h); kc = Math.min(Math.max(kc, 0), N - s.w);
+      if (kSel !== null && !fits(s, kr, kc)) { // jump to first spot that fits
+        outer: for (let r = 0; r <= N - s.h; r++) for (let c = 0; c <= N - s.w; c++) if (fits(s, r, c)) { kr = r; kc = c; break outer; }
+      }
+      sfx.pick();
+    }
+    return;
+  }
+  if (kSel === null || !tray[kSel]) return;
+  const s = tray[kSel].s;
+  if (k === 'ArrowLeft') kc = Math.max(0, kc - 1);
+  else if (k === 'ArrowRight') kc = Math.min(N - s.w, kc + 1);
+  else if (k === 'ArrowUp') kr = Math.max(0, kr - 1);
+  else if (k === 'ArrowDown') kr = Math.min(N - s.h, kr + 1);
+  else if (k === 'Enter' || k === ' ') { if (place(kSel, kr, kc)) kSel = null; }
+  else if (k === 'Escape') kSel = null;
+  else return;
+  e.preventDefault();
+});
+
+addEventListener('resize', layout);
+document.addEventListener('visibilitychange', save);
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+load();
+startBest = best;
+setMuted(muted);
+layout();
+if (!store.getItem('blockfit.seenHelp')) { store.setItem('blockfit.seenHelp', '1'); setHelp(true); }
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
